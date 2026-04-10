@@ -1,27 +1,54 @@
-# Logs
-logs
+# Environment
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+
+# Dependencies
+node_modules/
+
+# Frontend build output
+dist/
+dist-ssr/
+coverage/
+*.tsbuildinfo
+vite.svg
+
+# Python caches and test artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Runtime and local data
+logs/
 *.log
+*.pid
+*.seed
+*.sqlite
+*.sqlite3
+tmp/
+.cache/
+
+# Package manager/debug files
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
-
-node_modules
-dist
-dist-ssr
 *.local
-.env
-.env.*
-!.env.example
-__pycache__/
-*.py[cod]
 
-# Editor directories and files
+# Editor and OS files
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
 .DS_Store
+Thumbs.db
 *.suo
 *.ntvs*
 *.njsproj

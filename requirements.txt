@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+supabase
+pydantic
+python-dotenv
+requests
+scikit-learn
+numpy
+langchain-core
+langchain-google-genai

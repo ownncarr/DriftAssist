@@ -1,78 +1,128 @@
-import React, { useEffect, useState } from 'react';
-import { ShieldCheck, X, Terminal } from 'lucide-react';
-import type { DriftEvent } from '../types';
+import React from "react";
+import { ShieldCheck, Terminal, BrainCircuit, Info, RefreshCw } from "lucide-react";
+import type { DriftEvent } from "../types";
+import { metricsService } from "../services/api";
+
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
 
 interface AIDebugPanelProps {
   event: DriftEvent | null;
   explanation: string;
   onClose: () => void;
+  onAcknowledge: (eventId: number) => void;
   loading: boolean;
 }
 
-const AIDebugPanel: React.FC<AIDebugPanelProps> = ({ event, explanation, onClose, loading }) => {
-  const [isVisible, setIsVisible] = useState(false);
+const AIDebugPanel: React.FC<AIDebugPanelProps> = ({
+  event,
+  explanation,
+  onClose,
+  onAcknowledge,
+  loading,
+}) => {
+  const [isAckLoading, setIsAckLoading] = React.useState(false);
 
-  useEffect(() => {
-    if (event || loading) {
-      setIsVisible(true);
-    } else {
-      setIsVisible(false);
+  if (!event && !loading) return null;
+
+  const handleAcknowledge = async () => {
+    if (!event) return;
+    setIsAckLoading(true);
+    try {
+      await metricsService.acknowledgeEvent(event.id);
+      onAcknowledge(event.id);
+      onClose();
+    } catch (error) {
+      console.error('Acknowledgment failed:', error);
+      alert('Failed to acknowledge incident.');
+    } finally {
+      setIsAckLoading(false);
     }
-  }, [event, loading]);
-
-  if (!event && !loading && !isVisible) return null;
+  };
 
   return (
-    <>
-      <div 
-        className={`fixed inset-0 bg-[#020617]/40 backdrop-blur-[2px] z-40 transition-opacity duration-300 ${isVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} 
-        onClick={onClose}
-      />
-      
-      <div 
-        className={`fixed top-0 right-0 h-screen w-[500px] max-w-[100vw] bg-[#0f172a] shadow-2xl flex flex-col z-50 transition-transform duration-300 ease-out transform border-l border-slate-700/50 ${isVisible ? 'translate-x-0' : 'translate-x-full'}`}
-      >
-        {/* Header */}
-        <div className="px-6 py-5 border-b border-slate-800 flex justify-between items-center bg-[#0b1121]">
-          <div>
-            <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-              <Terminal size={18} className="text-slate-400" />
-              Diagnostic Report
-            </h2>
-            <p className="text-[11px] text-slate-500 font-mono mt-1">Ref. ID: {event?.id || '...'}</p>
+    <Sheet open={!!event || loading} onOpenChange={(open: boolean) => !open && onClose()}>
+      <SheetContent className="sm:max-w-[540px] flex flex-col p-0 h-full border-l border-white/5 overflow-hidden bg-[#030303]">
+        <SheetHeader className="px-6 py-6 border-b border-white/5 bg-black/40 backdrop-blur-xl">
+          <div className="flex items-center gap-4">
+             <div className="h-10 w-10 flex items-center justify-center bg-blue-600/10 border border-blue-500/20 rounded-xl">
+                <BrainCircuit className="text-blue-400" size={20} />
+             </div>
+             <div>
+                <SheetTitle className="text-lg font-black text-white font-outfit">Deep Logic Analysis</SheetTitle>
+                <SheetDescription className="text-[10px] font-bold uppercase tracking-[0.15em] mt-0.5 text-slate-500">
+                   AI-Grounded Root Cause Diagnosis
+                </SheetDescription>
+             </div>
           </div>
-          <button 
-            onClick={onClose}
-            className="p-1.5 hover:bg-slate-800 rounded-md transition-colors text-slate-400"
-          >
-            <X size={18} />
-          </button>
-        </div>
+        </SheetHeader>
 
-        {/* Content */}
         <div className="flex-1 overflow-y-auto p-6 md:p-8 custom-scrollbar">
           {loading ? (
-             <div className="flex flex-col items-center justify-center h-full gap-4 opacity-70">
-                <div className="w-8 h-8 border-2 border-slate-700 border-t-slate-400 rounded-full animate-spin"></div>
-                <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Generating Diagnosis...</p>
-             </div>
+            <div className="flex flex-col items-center justify-center h-full gap-5 opacity-40">
+              <div className="relative">
+                <div className="w-12 h-12 border-2 border-white/5 border-t-blue-500 rounded-full animate-spin"></div>
+                <Terminal size={16} className="absolute inset-0 m-auto text-blue-400" />
+              </div>
+              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 animate-pulse">
+                Synthesizing Incident Context...
+              </p>
+            </div>
           ) : (
-            <div className="space-y-6">
-              {/* Event Metadata */}
-              <div className="grid grid-cols-2 gap-4 pb-6 border-b border-slate-800 text-xs font-mono bg-[#0f172a] rounded-lg">
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-slate-500 uppercase text-[10px] font-semibold tracking-wider">Severity</span>
-                  <span className={event?.severity === 'high' ? 'text-red-400 font-medium' : 'text-amber-400 font-medium'}>{event?.severity.toUpperCase()}</span>
+            <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-500">
+              {/* Event Metadata Strip */}
+              <div className="grid grid-cols-2 gap-4 text-xs font-mono">
+                <div className="space-y-1.5 p-4 rounded-2xl bg-white/[0.03] border border-white/5 glass-card">
+                  <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest block mb-1">
+                    Priority
+                  </span>
+                  <Badge 
+                    className={`h-5 text-[8px] px-2 font-black tracking-widest ${
+                      event?.severity === "high" ? "bg-red-500/10 text-red-400 border-red-500/20" : "bg-blue-500/10 text-blue-400 border-blue-500/20"
+                    }`}
+                  >
+                    {event?.severity.toUpperCase()} ALERT
+                  </Badge>
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-slate-500 uppercase text-[10px] font-semibold tracking-wider">Trigger Class</span>
-                  <span className="text-blue-400 font-medium">{event?.event_type.toUpperCase()}</span>
+                <div className="space-y-1.5 p-4 rounded-2xl bg-white/[0.03] border border-white/5 glass-card">
+                  <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest block mb-1">
+                    Signal Class
+                  </span>
+                  <span className="text-[10px] font-black text-white block tracking-tight">
+                    {event?.event_type.toUpperCase().replace('_', ' ')}
+                  </span>
                 </div>
               </div>
 
-              {/* Formatted Explanation text */}
-              <div className="text-[13px] text-slate-300 font-normal leading-relaxed whitespace-pre-wrap">
-                {explanation}
+              <div className="space-y-4">
+                 <div className="flex items-center gap-2">
+                    <Info size={14} className="text-blue-400" />
+                    <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-blue-400">Technical Summary</h4>
+                 </div>
+                 <div className="text-[13px] text-slate-300 font-medium leading-relaxed bg-white/[0.02] border border-white/5 p-5 rounded-2xl">
+                    {event?.description}
+                 </div>
+              </div>
+
+              <Separator className="bg-white/5" />
+
+              {/* Explanation format */}
+              <div className="space-y-4">
+                 <div className="flex items-center gap-2">
+                    <Terminal size={14} className="text-blue-400" />
+                    <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-blue-400">Diagnostic Narrative</h4>
+                 </div>
+                 <div className="text-[13px] text-slate-300 font-normal leading-relaxed whitespace-pre-wrap font-sans selection:bg-blue-500/30">
+                   {explanation}
+                 </div>
               </div>
             </div>
           )}
@@ -80,18 +130,22 @@ const AIDebugPanel: React.FC<AIDebugPanelProps> = ({ event, explanation, onClose
 
         {/* Footer */}
         {!loading && (
-          <div className="p-6 border-t border-slate-800 bg-[#0b1121]">
-            <button 
-              onClick={onClose}
-              className="w-full py-2.5 bg-slate-800 hover:bg-emerald-600/20 hover:text-emerald-400 text-slate-300 rounded-lg font-medium transition-colors text-sm flex items-center justify-center gap-2 border border-slate-700 hover:border-emerald-500/30"
+          <div className="p-6 border-t border-white/5 bg-black/40 backdrop-blur-xl">
+            <Button
+              onClick={handleAcknowledge}
+              disabled={isAckLoading}
+              className="w-full h-12 text-sm font-bold gap-3 shadow-lg bg-blue-600 hover:bg-blue-500 text-white rounded-xl transition-all"
             >
-              <ShieldCheck size={16} />
-              Acknowledge Incident
-            </button>
+              {isAckLoading ? <RefreshCw className="animate-spin" size={16} /> : <ShieldCheck size={18} />}
+              Acknowledge Diagnosis
+            </Button>
+            <p className="text-[10px] text-center text-slate-500 mt-4 font-bold uppercase tracking-widest opacity-60">
+               Incident Archival Protocol
+            </p>
           </div>
         )}
-      </div>
-    </>
+      </SheetContent>
+    </Sheet>
   );
 };
 

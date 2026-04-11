@@ -10,6 +10,7 @@ class EventResponse(BaseModel):
     severity: str
     description: str
     timestamp: datetime
+    is_acknowledged: bool = False
     metadata: Optional[Dict] = None
 
     class Config:

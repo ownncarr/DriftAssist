@@ -5,28 +5,29 @@ export interface FeatureStat {
 }
 
 export interface Metric {
-  id: string;
-  model_id: string;
+  id: number;
+  model_id: number;
   model_version: string;
   accuracy: number;
   feature_stats: FeatureStat[];
   timestamp: string;
-  isAnomaly?: boolean; // Added in dashboard for UI logic
-  isDrift?: boolean;   // Added in dashboard for UI logic
+  isAnomaly?: boolean;
+  isDrift?: boolean;
 }
 
 export interface DriftEvent {
-  id: string;
-  model_id: string;
+  id: number;
+  model_id: number;
   model_version: string;
   event_type: 'accuracy_anomaly' | 'feature_drift' | string;
   severity: 'high' | 'medium' | 'low';
   description: string;
   timestamp: string;
+  is_acknowledged?: boolean;
 }
 
 export interface ModelDef {
-  id: string;
+  id: number;
   name: string;
   created_at: string;
 }

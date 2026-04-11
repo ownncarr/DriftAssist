@@ -1,30 +1,66 @@
-import React from 'react';
-import { Activity, LayoutDashboard, Settings, Boxes } from 'lucide-react';
+import React from "react";
+import {
+  Activity,
+  LayoutDashboard,
+  Settings,
+  Boxes,
+  BellDot,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 
-const Sidebar = () => {
+const Sidebar: React.FC = () => {
   return (
-    <div className="w-16 md:w-20 fixed left-0 top-0 bottom-0 bg-[#0f172a] border-r border-slate-800 py-6 flex flex-col items-center justify-between z-40">
-      <div className="w-10 h-10 bg-emerald-500/10 border border-emerald-500/20 rounded-lg flex items-center justify-center mb-8">
-        <Activity className="text-emerald-500" size={20} />
+    <aside className="fixed left-0 top-0 bottom-0 z-40 flex w-16 md:w-20 flex-col items-center bg-black/40 backdrop-blur-xl border-r border-white/5 py-6 transition-all duration-300">
+      {/* Brand Logo */}
+      <div className="mb-8 p-2.5 bg-blue-600/10 border border-blue-500/20 rounded-xl shadow-[0_0_15px_rgba(37,99,235,0.1)] transition-transform hover:scale-105">
+        <Activity size={20} className="text-blue-400" />
       </div>
 
-      <nav className="flex-1 flex flex-col gap-4 w-full px-3">
-        <NavItem icon={<LayoutDashboard size={20} />} active />
-        <NavItem icon={<Boxes size={20} />} />
-        <NavItem icon={<Settings size={20} />} />
+      {/* Main Nav */}
+      <nav className="flex flex-1 flex-col gap-4 w-full px-2">
+        <NavItem icon={<LayoutDashboard size={20} />} active label="Dashboard" />
+        <NavItem icon={<Boxes size={20} />} label="Models" />
+        <NavItem icon={<BellDot size={20} />} label="Alerts" />
+        
+        <Separator className="my-2 bg-white/5" />
+        
+        <NavItem icon={<Settings size={20} />} label="Settings" />
       </nav>
-      
-      <div className="w-9 h-9 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center">
-        <span className="text-[10px] font-bold text-slate-400">DA</span>
+
+      {/* Footer / User Profile Tag */}
+      <div className="mt-auto flex flex-col items-center gap-4">
+        <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full bg-white/5 border border-white/10 hover:bg-white/10 transition-colors">
+           <span className="text-[10px] font-bold text-slate-400">DA</span>
+        </Button>
       </div>
-    </div>
+    </aside>
   );
 };
 
-const NavItem = ({ icon, active = false }: { icon: React.ReactNode; active?: boolean }) => {
+interface NavItemProps {
+  icon: React.ReactNode;
+  active?: boolean;
+  label: string;
+}
+
+const NavItem = ({ icon, active = false, label }: NavItemProps) => {
   return (
-    <div className={`w-full flex items-center justify-center h-12 rounded-lg cursor-pointer transition-colors ${active ? 'bg-slate-800/80 text-emerald-400 border border-slate-700/50' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-      {icon}
+    <div className="group relative flex flex-col items-center">
+      <Button
+        variant="ghost"
+        size="icon"
+        className={`h-10 w-10 md:h-12 md:w-12 rounded-xl transition-all duration-200 ${
+          active ? "bg-blue-600/10 text-blue-400 border border-blue-500/20" : "text-slate-500 hover:bg-white/5 hover:text-white"
+        }`}
+      >
+        {icon}
+      </Button>
+      
+      {/* Tooltip-like label for collapsed state */}
+      <div className="absolute left-[calc(100%+12px)] top-1/2 -translate-y-1/2 px-3 py-1.5 bg-slate-900/90 backdrop-blur-md text-white text-[10px] font-bold rounded-lg border border-white/10 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all whitespace-nowrap z-50">
+        {label}
+      </div>
     </div>
   );
 };

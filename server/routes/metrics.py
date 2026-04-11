@@ -1,66 +1,24 @@
 from typing import Annotated, List
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File
 
 from server.config import get_settings
-from server.db.supabase_client import get_supabase
 from server.schemas.metrics import MetricCreate, MetricResponse, ModelResponse
 from server.schemas.events import EventResponse
-from server.services.detection import run_detection
 from server.security import RateLimitRule, rate_limit, require_api_key
+from server.services.ingestion import (
+    process_metric_ingestion, 
+    parse_csv_metrics, 
+    parse_jsonl_metrics,
+    supabase
+)
 
 router = APIRouter()
-supabase = get_supabase()
 settings = get_settings()
 
 ReadLimit = Annotated[int, Query(ge=1)]
 WriteProtection = [Depends(require_api_key), rate_limit(RateLimitRule("write", settings.write_requests_per_minute))]
 ReadProtection = [Depends(require_api_key), rate_limit(RateLimitRule("read", settings.read_requests_per_minute))]
-
-
-def _cleanup_metric(metric_id: int) -> None:
-    supabase.table("feature_stats").delete().eq("metric_id", metric_id).execute()
-    supabase.table("metrics").delete().eq("id", metric_id).execute()
-
-
-def _ensure_single_row(result, entity_name: str) -> dict:
-    if not result.data:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Database did not return the expected {entity_name} row.",
-        )
-    return result.data[0]
-
-
-def _get_or_create_model(model_name: str) -> int:
-    model_response = supabase.table("models").select("id").eq("name", model_name).limit(1).execute()
-    if model_response.data:
-        return model_response.data[0]["id"]
-
-    try:
-        model_result = supabase.table("models").insert({"name": model_name}).execute()
-        return _ensure_single_row(model_result, "model")["id"]
-    except Exception as exc:
-        retry_response = supabase.table("models").select("id").eq("name", model_name).limit(1).execute()
-        if retry_response.data:
-            return retry_response.data[0]["id"]
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to create model '{model_name}': {exc}",
-        ) from exc
-
-
-def _insert_events(events: list[dict]) -> None:
-    if not events:
-        return
-
-    try:
-        supabase.table("events").insert(events).execute()
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to persist detection events: {exc}",
-        ) from exc
 
 @router.post("/log-metrics")
 def log_metrics(
@@ -68,61 +26,47 @@ def log_metrics(
     _auth: None = Depends(require_api_key),
     _limit: None = rate_limit(RateLimitRule("write", settings.write_requests_per_minute)),
 ):
-    model_id = _get_or_create_model(data.model_name)
+    return process_metric_ingestion(data)
 
-    try:
-        history_response = supabase.table("metrics")\
-            .select("*, feature_stats(*)")\
-            .eq("model_id", model_id)\
-            .order("timestamp", desc=True)\
-            .limit(50)\
-            .execute()
-        history = history_response.data or []
-
-        metric_result = supabase.table("metrics").insert({
-            "model_id": model_id,
-            "model_version": data.model_version,
-            "accuracy": data.accuracy
-        }).execute()
-        metric = _ensure_single_row(metric_result, "metric")
-        metric_id = metric["id"]
-
-        feature_stats_data = [
-            {
-                "metric_id": metric_id,
-                "feature_name": stat.feature_name,
-                "mean": stat.mean,
-                "std": stat.std
-            } for stat in data.feature_stats
-        ]
-
-        if feature_stats_data:
-            try:
-                supabase.table("feature_stats").insert(feature_stats_data).execute()
-            except Exception as exc:
-                _cleanup_metric(metric_id)
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail=f"Failed to persist feature statistics: {exc}",
-                ) from exc
-
-        current_metrics = {
-            "accuracy": data.accuracy,
-            "feature_stats": [{"feature_name": s.feature_name, "mean": s.mean, "std": s.std} for s in data.feature_stats]
-        }
-        detected_events = run_detection(model_id, current_metrics, history)
-        for event in detected_events:
-            event["model_version"] = data.model_version
-        _insert_events(detected_events)
-
-        return metric
-    except HTTPException:
-        raise
-    except Exception as exc:
+@router.post("/upload-metrics")
+async def upload_metrics(
+    file: UploadFile = File(...),
+    _auth: None = Depends(require_api_key),
+    _limit: None = rate_limit(RateLimitRule("write", settings.write_requests_per_minute)),
+):
+    """
+    Accepts CSV, LOG, or TXT files for bulk metric ingestion.
+    """
+    filename = file.filename or ""
+    content = (await file.read()).decode("utf-8")
+    
+    metrics_to_process = []
+    
+    if filename.endswith(".csv"):
+        metrics_to_process = parse_csv_metrics(content)
+    elif filename.endswith(".log") or filename.endswith(".txt"):
+        metrics_to_process = parse_jsonl_metrics(content)
+    else:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Telemetry ingestion failed: {exc}",
-        ) from exc
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported file format. Use .csv, .log, or .txt (JSONL)."
+        )
+
+    results = []
+    errors = []
+    
+    for metric_data in metrics_to_process:
+        try:
+            res = process_metric_ingestion(metric_data)
+            results.append(res)
+        except Exception as e:
+            errors.append(str(e))
+            
+    return {
+        "processed": len(results),
+        "failed": len(errors),
+        "errors": errors if errors else None
+    }
 
 @router.get("/metrics", response_model=List[MetricResponse], dependencies=ReadProtection)
 def get_metrics(model_name: str | None = None, limit: ReadLimit = 100):
@@ -176,6 +120,17 @@ async def explain_event(event_id: int):
     from server.services.explanation import get_explanation
     return await get_explanation(event_id)
 
+@router.post("/events/{id}/acknowledge", dependencies=WriteProtection)
+def acknowledge_event(id: int):
+    try:
+        supabase.table("events").update({"is_acknowledged": True}).eq("id", id).execute()
+        return {"status": "success", "event_id": id}
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to acknowledge event: {exc}",
+        ) from exc
+
 @router.get("/models", response_model=List[ModelResponse], dependencies=ReadProtection)
 def get_models():
     try:
@@ -186,3 +141,52 @@ def get_models():
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Failed to fetch models: {exc}",
         ) from exc
+
+@router.post("/models", response_model=ModelResponse, dependencies=WriteProtection)
+def register_model(name: str):
+    try:
+        result = supabase.table("models").insert({"name": name}).execute()
+        return _ensure_single_row(result, "model")
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to register model: {exc}",
+        ) from exc
+@router.post("/simulation/start")
+def start_simulation():
+    import subprocess
+    import sys
+    import os
+    import logging
+    
+    logger = logging.getLogger("uvicorn.error")
+    
+    try:
+        # Run the simulator script in a separate process
+        # We use sys.executable to ensure we use the same venv
+        cwd = os.getcwd()
+        script_path = os.path.join(cwd, "pipeline", "simulator.py")
+        
+        logger.info(f"Triggering simulation at: {script_path}")
+        logger.info(f"Using python executable: {sys.executable}")
+        
+        if not os.path.exists(script_path):
+            logger.error(f"Simulator script not found at {script_path}")
+            raise HTTPException(status_code=404, detail=f"Simulator script not found at {script_path}")
+
+        # Ensure we are passing the environment correctly
+        process_env = os.environ.copy()
+        
+        subprocess.Popen(
+            [sys.executable, script_path],
+            cwd=cwd,
+            env=process_env
+        )
+        
+        return {"status": "success", "message": "Simulation sequence initiated"}
+    except Exception as exc:
+        logger.exception("Failed to start simulation")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to start simulation: {str(exc)}",
+        )

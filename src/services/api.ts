@@ -1,8 +1,8 @@
 import axios from 'axios';
 import type { Metric, ModelDef, DriftEvent, AIExplanationResult, FeatureStat } from '../types';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
-const API_KEY = import.meta.env.VITE_API_KEY;
+const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || '/api';
+const API_KEY = process.env.REACT_APP_API_KEY;
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -20,6 +20,12 @@ export interface LogMetricPayload {
   model_version: string;
   accuracy: number;
   feature_stats: FeatureStat[];
+}
+
+export interface UploadMetricsResult {
+  processed: number;
+  failed: number;
+  errors: string[] | null;
 }
 
 export const metricsService = {
@@ -45,8 +51,34 @@ export const metricsService = {
     return response.data;
   },
 
+  acknowledgeEvent: async (eventId: string | number): Promise<{ status: string }> => {
+    const response = await api.post(`/events/${eventId}/acknowledge`);
+    return response.data;
+  },
+
+  registerModel: async (name: string): Promise<ModelDef> => {
+    const response = await api.post('/models', null, { params: { name } });
+    return response.data;
+  },
+
   logMetrics: async (data: LogMetricPayload): Promise<void> => {
     const response = await api.post('/log-metrics', data);
+    return response.data;
+  },
+
+  uploadMetrics: async (file: File): Promise<UploadMetricsResult> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await api.post('/upload-metrics', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    return response.data;
+  },
+
+  startSimulation: async (): Promise<{ status: string; message: string }> => {
+    const response = await api.post("/simulation/start");
     return response.data;
   },
 };

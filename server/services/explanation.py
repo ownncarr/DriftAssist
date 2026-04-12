@@ -1,6 +1,6 @@
 import json
 from functools import lru_cache
-from typing import Dict, Any, Optional
+from typing import Any, Dict, Optional
 
 from fastapi import HTTPException, status
 from langchain_core.prompts import ChatPromptTemplate
@@ -25,10 +25,13 @@ def get_llm() -> ChatGoogleGenerativeAI:
         temperature=0,
     )
 
+
 async def build_event_context(event_id: int) -> Optional[Dict[str, Any]]:
     supabase = get_supabase()
 
-    event_res = supabase.table("events").select("*").eq("id", event_id).limit(1).execute()
+    event_res = (
+        supabase.table("events").select("*").eq("id", event_id).limit(1).execute()
+    )
     if not event_res.data:
         return None
     event = event_res.data[0]
@@ -38,16 +41,23 @@ async def build_event_context(event_id: int) -> Optional[Dict[str, Any]]:
         "severity": event["severity"],
         "description": event["description"],
         "timestamp": event["timestamp"],
-        "verified_metadata": event.get("metadata", {})
+        "verified_metadata": event.get("metadata", {}),
     }
-    
+
     return summary
+
 
 async def get_explanation(event_id: int) -> dict[str, str]:
     supabase = get_supabase()
-    
+
     # Check cache first
-    res = supabase.table("events").select("metadata").eq("id", event_id).limit(1).execute()
+    res = (
+        supabase.table("events")
+        .select("metadata")
+        .eq("id", event_id)
+        .limit(1)
+        .execute()
+    )
     if res.data and res.data[0].get("metadata", {}).get("ai_explanation"):
         return {"explanation": res.data[0]["metadata"]["ai_explanation"]}
 
@@ -55,8 +65,11 @@ async def get_explanation(event_id: int) -> dict[str, str]:
     if not context:
         raise HTTPException(status_code=404, detail=f"Event {event_id} not found.")
 
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", """Lead MLOps Forensic Auditor. Provide a high-density, professional investigative report. 
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            (
+                "system",
+                """Lead MLOps Forensic Auditor. Provide a high-density, professional investigative report. 
 
 STRICT FORMATTING RULES:
 1. NO MARKDOWN SYMBOLS: Do not use the characters '#', '*', '_', or '`' in any part of the output. Use only alphanumeric characters and standard punctuation.
@@ -79,19 +92,23 @@ Outline possible explanations starting with the phrase 'The observed data sugges
 
 IV. Recommended Engineering Response
 List specific, prioritized investigative steps.
-"""),
-        ("user", "RCA on: {context_json}")
-    ])
+""",
+            ),
+            ("user", "RCA on: {context_json}"),
+        ]
+    )
 
     try:
-        response = await (prompt | get_llm()).ainvoke({"context_json": json.dumps(context)})
+        response = await (prompt | get_llm()).ainvoke(
+            {"context_json": json.dumps(context)}
+        )
         explanation = response.content
-        
+
         # Save to cache
         meta = context.get("verified_metadata", {})
         meta["ai_explanation"] = explanation
         supabase.table("events").update({"metadata": meta}).eq("id", event_id).execute()
-        
+
         return {"explanation": explanation}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"RCA Failed: {exc}")

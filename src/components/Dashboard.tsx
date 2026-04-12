@@ -38,10 +38,11 @@ const Dashboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
   const [showIngestion, setShowIngestion] = useState(false);
-  const [selectedModel, setSelectedModel] = useState<string>("CreditScoringAlpha");
+  const [selectedModel, setSelectedModel] = useState<string>("Model_Alpha_01");
   const [selectedEvent, setSelectedEvent] = useState<DriftEvent | null>(null);
   const [aiExplanation, setAiExplanation] = useState<string>("");
   const [aiLoading, setAiLoading] = useState(false);
+  const [isHighSensitivity, setIsHighSensitivity] = useState(false);
 
   const fetchData = React.useCallback(async () => {
     try {
@@ -56,6 +57,7 @@ const Dashboard: React.FC = () => {
       const nextSelectedModel =
         modelsData.length > 0 &&
         !modelsData.some((mod: ModelDef) => mod.name === selectedModel)
+          // Only switch if the current selected model is genuinely missing from a non-empty list
           ? modelsData[0].name
           : selectedModel;
 
@@ -125,9 +127,10 @@ const Dashboard: React.FC = () => {
 
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 5000);
+    const intervalTime = isHighSensitivity ? 2000 : 5000;
+    const interval = setInterval(fetchData, intervalTime);
     return () => clearInterval(interval);
-  }, [fetchData]);
+  }, [fetchData, isHighSensitivity]);
 
   const latestAccuracy =
     metrics.length > 0 ? metrics[metrics.length - 1].accuracy : 0;
@@ -173,8 +176,12 @@ const Dashboard: React.FC = () => {
 
         {showIngestion && (
           <IngestionForm
-            onClose={() => setShowIngestion(false)}
+            onClose={() => {
+              setShowIngestion(false);
+              setIsHighSensitivity(false);
+            }}
             onSuccess={fetchData}
+            onModeChange={(mode) => setIsHighSensitivity(mode === "sync")}
           />
         )}
 

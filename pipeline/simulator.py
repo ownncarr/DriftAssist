@@ -30,25 +30,25 @@ def send_payload(payload: dict) -> None:
 
 def baseline_payload(step: int) -> dict:
     return {
-        "model_name": "CreditScoringAlpha",
+        "model_name": "Model_Alpha_01",
         "model_version": "1.0.0" if step < 8 else "1.1.0",
         "accuracy": round(random.uniform(0.91, 0.97), 4),
         "feature_stats": [
-            {"feature_name": "income", "mean": random.uniform(48000, 52000), "std": 12000},
-            {"feature_name": "credit_score", "mean": random.uniform(690, 725), "std": 60},
+            {"feature_name": "feature_01", "mean": random.uniform(4800, 5200), "std": 1200},
+            {"feature_name": "feature_02", "mean": random.uniform(69, 72.5), "std": 6},
         ],
     }
 
 
 def degraded_payload() -> dict:
     return {
-        "model_name": "CreditScoringAlpha",
+        "model_name": "Model_Alpha_01",
         "model_version": "1.1.0-beta",
         "accuracy": 0.74,
         "feature_stats": [
-            {"feature_name": "income", "mean": 73000, "std": 14500},
-            {"feature_name": "credit_score", "mean": 640, "std": 75},
-            {"feature_name": "delinquency_risk", "mean": 0.62, "std": 0.1},
+            {"feature_name": "feature_01", "mean": 7300, "std": 1450},
+            {"feature_name": "feature_02", "mean": 64, "std": 7.5},
+            {"feature_name": "diagnostic_signal", "mean": 0.62, "std": 0.1},
         ],
     }
 

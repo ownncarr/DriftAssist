@@ -28,17 +28,22 @@ const EventsPanel: React.FC<EventsPanelProps> = ({ events, onSelectEvent }) => {
           </div>
         ) : (
           events.map((event) => {
-            const isHigh = event.severity === 'high';
+            const isAnomaly = event.event_type === 'accuracy_anomaly';
+            const isDrift = event.event_type === 'feature_drift';
             const isVChange = event.event_type.includes('version');
             
             let Icon = AlertTriangle;
             let iconColor = "text-amber-400";
             let badgeClass = "bg-amber-500/10 border-amber-500/20 text-amber-500";
             
-            if (isHigh) {
+            if (isAnomaly) {
               Icon = AlertCircle;
               iconColor = "text-red-400";
               badgeClass = "bg-red-500/10 border-red-500/20 text-red-500";
+            } else if (isDrift) {
+              Icon = AlertTriangle;
+              iconColor = "text-amber-400";
+              badgeClass = "bg-amber-500/10 border-amber-500/20 text-amber-500";
             } else if (isVChange) {
               Icon = GitCommit;
               iconColor = "text-blue-400";
@@ -49,7 +54,7 @@ const EventsPanel: React.FC<EventsPanelProps> = ({ events, onSelectEvent }) => {
               <div 
                 key={event.id}
                 onClick={() => onSelectEvent(event)}
-                className={`group flex flex-col p-4 rounded-2xl border border-white/5 transition-all duration-300 cursor-pointer ${
+                className={`group flex flex-col p-4 rounded-2xl border border-white/5 transition-all duration-300 cursor-pointer min-w-0 overflow-hidden ${
                   event.is_acknowledged ? 'opacity-50 grayscale hover:grayscale-0' : 'hover:bg-white/[0.04] hover:border-white/10 shadow-lg hover:shadow-blue-500/5'
                 }`}
               >
@@ -59,7 +64,7 @@ const EventsPanel: React.FC<EventsPanelProps> = ({ events, onSelectEvent }) => {
                        <Icon size={14} />
                     </div>
                     <div>
-                      <h4 className="text-[11px] font-bold text-white leading-none mb-1 tracking-tight">
+                      <h4 className="text-[11px] font-bold text-white leading-none mb-1 tracking-tight truncate max-w-[180px]">
                         {event.event_type.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase())}
                       </h4>
                       <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">
@@ -75,7 +80,7 @@ const EventsPanel: React.FC<EventsPanelProps> = ({ events, onSelectEvent }) => {
 
                 <div className="flex items-center justify-between mt-auto">
                   <Badge className={`text-[8px] font-black uppercase tracking-[0.1em] h-5 px-2 rounded-md ${badgeClass}`}>
-                    {isHigh ? 'CRITICAL' : isVChange ? 'Deployment' : 'ADVISORY'}
+                    {isAnomaly ? 'CRITICAL' : isVChange ? 'Deployment' : 'ADVISORY'}
                   </Badge>
                   {event.is_acknowledged && (
                     <span className="text-[8px] font-bold text-emerald-500 tracking-widest uppercase">Resolved</span>

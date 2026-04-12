@@ -24,6 +24,18 @@ export interface DriftEvent {
   description: string;
   timestamp: string;
   is_acknowledged?: boolean;
+  metadata: {
+    ml_confidence_score?: number;
+    details?: string;
+    [key: string]: any;
+  };
+}
+
+export interface Webhook {
+  id: number;
+  name: string;
+  url: string;
+  is_active: boolean;
 }
 
 export interface ModelDef {

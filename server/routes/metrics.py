@@ -1,6 +1,6 @@
-from typing import Annotated, List
+from typing import Annotated, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File, BackgroundTasks
 
 from server.config import get_settings
 from server.schemas.metrics import MetricCreate, MetricResponse, ModelResponse
@@ -12,6 +12,7 @@ from server.services.ingestion import (
     parse_jsonl_metrics,
     supabase
 )
+from server.services.conversion import convert_logs_with_ai
 
 router = APIRouter()
 settings = get_settings()
@@ -23,13 +24,15 @@ ReadProtection = [Depends(require_api_key), rate_limit(RateLimitRule("read", set
 @router.post("/log-metrics")
 def log_metrics(
     data: MetricCreate,
+    background_tasks: BackgroundTasks,
     _auth: None = Depends(require_api_key),
     _limit: None = rate_limit(RateLimitRule("write", settings.write_requests_per_minute)),
 ):
-    return process_metric_ingestion(data)
+    return process_metric_ingestion(data, background_tasks)
 
 @router.post("/upload-metrics")
 async def upload_metrics(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     _auth: None = Depends(require_api_key),
     _limit: None = rate_limit(RateLimitRule("write", settings.write_requests_per_minute)),
@@ -45,22 +48,40 @@ async def upload_metrics(
     if filename.endswith(".csv"):
         metrics_to_process = parse_csv_metrics(content)
     elif filename.endswith(".log") or filename.endswith(".txt"):
-        metrics_to_process = parse_jsonl_metrics(content)
+        # Try AI conversion for unstructured logs
+        metrics_to_process = await convert_logs_with_ai(content)
+        
+        if not metrics_to_process:
+            # Fallback to JSONL if AI returns nothing and content looks like JSONL
+            if content.strip().startswith("{") or content.strip().startswith("["):
+                metrics_to_process = parse_jsonl_metrics(content)
+            
+        if not metrics_to_process:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="The AI engine could not extract any valid telemetry snapshots from this file. Ensure the log contains recognizable metrics like 'accuracy', 'acc', or 'loss'."
+            )
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Unsupported file format. Use .csv, .log, or .txt (JSONL)."
+            detail=f"Unsupported file format ({filename}). Use .csv, .log, or .txt."
         )
 
     results = []
     errors = []
     
-    for metric_data in metrics_to_process:
+    for i, metric_data in enumerate(metrics_to_process):
         try:
-            res = process_metric_ingestion(metric_data)
+            res = process_metric_ingestion(metric_data, background_tasks)
             results.append(res)
         except Exception as e:
-            errors.append(str(e))
+            errors.append(f"Snapshot #{i+1}: {str(e)}")
+            
+    if not results and errors:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Parsed {len(metrics_to_process)} snapshots, but all failed to persist: {'; '.join(errors[:3])}"
+        )
             
     return {
         "processed": len(results),
@@ -69,7 +90,7 @@ async def upload_metrics(
     }
 
 @router.get("/metrics", response_model=List[MetricResponse], dependencies=ReadProtection)
-def get_metrics(model_name: str | None = None, limit: ReadLimit = 100):
+def get_metrics(model_name: Optional[str] = None, limit: ReadLimit = 100):
     query = supabase.table("metrics").select("*, feature_stats(*)")
 
     if limit > settings.read_limit_max:
@@ -86,7 +107,7 @@ def get_metrics(model_name: str | None = None, limit: ReadLimit = 100):
             else:
                 return []
 
-        result = query.order("timestamp", desc=False).limit(limit).execute()
+        result = query.order("timestamp", desc=True).limit(limit).execute()
         return result.data or []
     except Exception as exc:
         raise HTTPException(
@@ -151,6 +172,30 @@ def register_model(name: str):
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Failed to register model: {exc}",
+        ) from exc
+
+@router.delete("/models/{id}", dependencies=WriteProtection)
+def delete_model(id: int):
+    try:
+        # Check if model exists
+        check = supabase.table("models").select("id").eq("id", id).execute()
+        if not check.data:
+            raise HTTPException(status_code=404, detail="Model not found")
+
+        # Supabase/PostgREST usually handles cascading if configured. 
+        # If not, metrics, feature_stats, and events must be cleared first.
+        # To be safe and explicit:
+        supabase.table("metrics").delete().eq("model_id", id).execute()
+        supabase.table("events").delete().eq("model_id", id).execute()
+        
+        # Finally delete the model
+        supabase.table("models").delete().eq("id", id).execute()
+        
+        return {"status": "success", "message": f"Model {id} and all associated data purged."}
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to delete model: {exc}",
         ) from exc
 @router.post("/simulation/start")
 def start_simulation():

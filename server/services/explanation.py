@@ -20,7 +20,7 @@ def get_llm() -> ChatGoogleGenerativeAI:
         )
 
     return ChatGoogleGenerativeAI(
-        model="gemini-2.5-flash",
+        model="gemini-3-flash-preview",
         google_api_key=settings.google_api_key,
         temperature=0,
     )
@@ -44,45 +44,54 @@ async def build_event_context(event_id: int) -> Optional[Dict[str, Any]]:
     return summary
 
 async def get_explanation(event_id: int) -> dict[str, str]:
+    supabase = get_supabase()
+    
+    # Check cache first
+    res = supabase.table("events").select("metadata").eq("id", event_id).limit(1).execute()
+    if res.data and res.data[0].get("metadata", {}).get("ai_explanation"):
+        return {"explanation": res.data[0]["metadata"]["ai_explanation"]}
+
     context = await build_event_context(event_id)
     if not context:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Event {event_id} was not found.",
-        )
+        raise HTTPException(status_code=404, detail=f"Event {event_id} not found.")
 
     prompt = ChatPromptTemplate.from_messages([
-        ("system", """You are an articulate technical intern. Your job is ONLY to explain facts given to you. 
-You are NOT the intelligence engine. You DO NOT detect anomalies. You strictly translate the detection engine's output.
+        ("system", """Lead MLOps Forensic Auditor. Provide a high-density, professional investigative report. 
 
-Analyze the provided detection event JSON.
+STRICT FORMATTING RULES:
+1. NO MARKDOWN SYMBOLS: Do not use the characters '#', '*', '_', or '`' in any part of the output. Use only alphanumeric characters and standard punctuation.
+2. SECTION TITLES: Use Roman Numerals for main sections (e.g., I. Signal Summary, II. Telemetric Evidence, III. Investigative Hypotheses, IV. Recommended Engineering Response).
+3. LIST ELEMENTS: Use standard numbering (1., 2., 3.) for all lists and sub-items.
+4. TYPOGRAPHY: Use Title Case for headers. Do not use bolding or italic markers.
+5. NO ALARMISM: Avoid repetitive terms like 'SUDDEN', 'SHOCK', 'BURST'. 
 
-Your output must consist of EXACTLY these three sections, formatted using ALL CAPS headers:
+STRUCTURE:
+I. Signal Summary
+Provide a technical abstract identifying the event (Anomaly vs. Drift) and the primary divergence.
 
-EXPLANATION:
-A human-readable summary of WHAT happened (based on the `event_type` and `description`).
+II. Telemetric Evidence
+1. Accuracy Deviation: Specify Z-score and absolute delta.
+2. Feature Volatility: Detail significant shifts.
+3. Consistency Analysis: Note alignment between signals.
 
-REASONING:
-A breakdown of the evidence based STRICTLY on the `verified_metadata` block provided. State the confidence level of the detection engine. Do not guess, invent, or hallucinate metrics.
+III. Investigative Hypotheses
+Outline possible explanations starting with the phrase 'The observed data suggests potential issues in...'.
 
-SUGGESTED ACTION:
-What an ML Operations engineer should do next to investigate or resolve this.
-
-Constraint:
-- Be concise, professional, and grounded ONLY in the provided JSON. 
+IV. Recommended Engineering Response
+List specific, prioritized investigative steps.
 """),
-        ("user", "Translate this event into the required format: \n\n {context_json}")
+        ("user", "RCA on: {context_json}")
     ])
 
-    chain = prompt | get_llm()
-
     try:
-        response = await chain.ainvoke({"context_json": json.dumps(context, indent=2)})
-        return {"explanation": response.content}
-    except HTTPException:
-        raise
+        response = await (prompt | get_llm()).ainvoke({"context_json": json.dumps(context)})
+        explanation = response.content
+        
+        # Save to cache
+        meta = context.get("verified_metadata", {})
+        meta["ai_explanation"] = explanation
+        supabase.table("events").update({"metadata": meta}).eq("id", event_id).execute()
+        
+        return {"explanation": explanation}
     except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Explanation generation failed: {exc}",
-        ) from exc
+        raise HTTPException(status_code=502, detail=f"RCA Failed: {exc}")

@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { Metric, ModelDef, DriftEvent, AIExplanationResult, FeatureStat } from '../types';
+import type { Metric, ModelDef, DriftEvent, AIExplanationResult, FeatureStat, Webhook } from '../types';
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || '/api';
 const API_KEY = process.env.REACT_APP_API_KEY;
@@ -26,6 +26,13 @@ export interface UploadMetricsResult {
   processed: number;
   failed: number;
   errors: string[] | null;
+}
+
+export interface PlatformSettings {
+  isHighSensitivity: boolean;
+  isMLValidated: boolean;
+  baseliningStrategy: string;
+  rollingWindowSize: number;
 }
 
 export const metricsService = {
@@ -58,6 +65,40 @@ export const metricsService = {
 
   registerModel: async (name: string): Promise<ModelDef> => {
     const response = await api.post('/models', null, { params: { name } });
+    return response.data;
+  },
+  
+  deleteModel: async (id: number): Promise<void> => {
+    await api.delete(`/models/${id}`);
+  },
+
+  async getPlatformSettings(): Promise<PlatformSettings> {
+    const response = await api.get('/platform');
+    return response.data;
+  },
+
+  async updatePlatformSettings(settings: PlatformSettings): Promise<void> {
+    await api.post('/platform', settings);
+  },
+
+  getWebhooks: async (): Promise<Webhook[]> => {
+    const response = await api.get('/webhooks');
+    return response.data;
+  },
+
+  addWebhook: async (name: string, url: string): Promise<Webhook> => {
+    const response = await api.post('/webhooks', { name, url });
+    return response.data;
+  },
+
+  deleteWebhook: async (id: number): Promise<void> => {
+    await api.delete(`/webhooks/${id}`);
+  },
+
+  toggleWebhook: async (id: number, active: boolean): Promise<Webhook> => {
+    const response = await api.post(`/webhooks/${id}/toggle`, null, { 
+      params: { active } 
+    });
     return response.data;
   },
 

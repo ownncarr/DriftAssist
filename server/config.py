@@ -1,13 +1,14 @@
 import os
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import List, Optional
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
 
-def _split_csv(value: str | None) -> list[str]:
+def _split_csv(value: Optional[str]) -> list[str]:
     if not value:
         return []
     return [item.strip() for item in value.split(",") if item.strip()]
@@ -18,8 +19,8 @@ class Settings:
     app_env: str
     supabase_url: str
     supabase_key: str
-    google_api_key: str | None
-    api_key: str | None
+    google_api_key: Optional[str]
+    api_key: Optional[str]
     cors_allow_origins: list[str]
     read_limit_max: int
     write_requests_per_minute: int

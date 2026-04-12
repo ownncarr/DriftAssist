@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import {
   Database,
   RefreshCw,
@@ -10,6 +10,8 @@ import {
   Terminal,
   Wifi,
   Braces,
+  Upload,
+  FileJson,
 } from "lucide-react";
 import { metricsService } from "../services/api";
 
@@ -30,32 +32,52 @@ interface IngestionFormProps {
   onModeChange?: (mode: IngestionMode) => void;
 }
 
-type IngestionMode = "simulation" | "sync";
+type IngestionMode = "upload" | "sync";
 
 const IngestionForm: React.FC<IngestionFormProps> = ({ onClose, onSuccess, onModeChange }) => {
-  const [mode, setMode] = useState<IngestionMode>("simulation");
+  const [mode, setMode] = useState<IngestionMode>("upload");
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<"idle" | "running" | "success" | "error">("idle");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
 
   const API_URL = window.location.origin + "/api/log-metrics";
 
-  const handleStartSimulation = async () => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      setSelectedFile(e.target.files[0]);
+      setStatus("idle");
+      setError(null);
+    }
+  };
+
+  const handleUpload = async () => {
+    if (!selectedFile) {
+      setError("Please select a file first.");
+      return;
+    }
+
     setLoading(true);
     setStatus("running");
     setError(null);
     try {
-      await metricsService.startSimulation();
+      const result = await metricsService.uploadMetrics(selectedFile);
       
-      // Delay for 1.5s to allow the first simulator payload to hit the DB
+      if (result.failed > 0 && result.processed === 0) {
+        throw new Error(result.errors?.[0] || "Upload failed.");
+      }
+
+      setStatus("success");
+      // Give the background detection a moment before refreshing dashboard
       setTimeout(() => {
-        setStatus("success");
         onSuccess();
-      }, 1500);
+      }, 1000);
     } catch (err: any) {
-      console.error("Simulation failed:", err);
+      console.error("Upload failed:", err);
       setStatus("error");
-      setError(err.response?.data?.detail || "Failed to trigger simulation engine.");
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : err.message || "Failed to process upload.");
     } finally {
       setLoading(false);
     }
@@ -96,10 +118,10 @@ const IngestionForm: React.FC<IngestionFormProps> = ({ onClose, onSuccess, onMod
             </div>
             <div className="flex bg-white/5 p-1 rounded-xl border border-white/5">
                 <button 
-                  onClick={() => { setMode("simulation"); onModeChange?.("simulation"); }}
-                  className={`px-3 py-1.5 text-[9px] font-black uppercase tracking-widest rounded-lg transition-all ${mode === 'simulation' ? 'bg-blue-600 text-white shadow-lg' : 'text-slate-500 hover:text-slate-300'}`}
+                  onClick={() => { setMode("upload"); onModeChange?.("upload"); }}
+                  className={`px-3 py-1.5 text-[9px] font-black uppercase tracking-widest rounded-lg transition-all ${mode === 'upload' ? 'bg-blue-600 text-white shadow-lg' : 'text-slate-500 hover:text-slate-300'}`}
                 >
-                  Simulation
+                  Upload Logs
                 </button>
                 <button 
                   onClick={() => { setMode("sync"); onModeChange?.("sync"); }}
@@ -112,31 +134,58 @@ const IngestionForm: React.FC<IngestionFormProps> = ({ onClose, onSuccess, onMod
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto custom-scrollbar p-8">
-          {mode === "simulation" ? (
+          {mode === "upload" ? (
             <div className="h-full flex flex-col items-center justify-center text-center space-y-8 animate-in fade-in zoom-in duration-300">
-              <div className="relative">
-                  <div className={`w-24 h-24 rounded-full border-2 ${status === 'running' ? 'border-blue-500 animate-pulse' : 'border-white/10'} flex items-center justify-center bg-white/[0.02]`}>
-                    {status === 'running' ? (
-                        <RefreshCw className="text-blue-400 animate-spin" size={32} />
-                    ) : status === 'success' ? (
-                        <CheckCircle2 className="text-emerald-400" size={32} />
-                    ) : status === 'error' ? (
-                        <AlertCircle className="text-red-400" size={32} />
-                    ) : (
-                        <Zap className="text-blue-400" size={32} />
-                    )}
+              <input 
+                type="file" 
+                ref={fileInputRef} 
+                className="hidden" 
+                onChange={handleFileChange}
+                accept=".csv,.log,.txt"
+              />
+              <div 
+                onClick={() => fileInputRef.current?.click()}
+                className={`w-full max-w-[320px] aspect-square rounded-3xl border-2 border-dashed ${selectedFile ? 'border-blue-500 bg-blue-500/5' : 'border-white/10 bg-white/[0.02]'} flex flex-col items-center justify-center p-8 transition-all hover:border-blue-500/30 group cursor-pointer relative overflow-hidden`}
+              >
+                {status === 'running' ? (
+                    <RefreshCw className="text-blue-400 animate-spin mb-4" size={40} />
+                ) : status === 'success' ? (
+                    <CheckCircle2 className="text-emerald-400 mb-4" size={40} />
+                ) : selectedFile ? (
+                    <>
+                      <FileJson className="text-blue-400 mb-4" size={40} />
+                      <h4 className="text-sm font-bold text-white mb-2 truncate max-w-[240px]">{selectedFile.name}</h4>
+                      <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest">Ready for processing</p>
+                      <button className="mt-4 text-[9px] font-black text-blue-400 uppercase tracking-widest hover:text-blue-300">Change File</button>
+                    </>
+                ) : (
+                    <>
+                      <div className="p-4 rounded-2xl bg-blue-500/10 border border-blue-500/20 mb-4 group-hover:scale-110 transition-transform">
+                        <Upload className="text-blue-400" size={32} />
+                      </div>
+                      <h4 className="text-sm font-bold text-white mb-2">Drop telemetry logs here</h4>
+                      <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest">Supports JSON, CSV, LOG, TXT</p>
+                    </>
+                )}
+                
+                {status === 'running' && (
+                  <div className="absolute inset-0 bg-blue-500/5 backdrop-blur-sm flex items-center justify-center">
+                    <div className="flex flex-col items-center">
+                      <div className="w-48 h-1 bg-white/5 rounded-full overflow-hidden">
+                        <div className="h-full bg-blue-500 animate-[shimmer_2s_infinite] w-1/2" />
+                      </div>
+                      <span className="text-[8px] font-black uppercase tracking-widest text-blue-400 mt-3 animate-pulse">AI Parsing Record...</span>
+                    </div>
                   </div>
-                  {status === 'running' && (
-                    <div className="absolute -inset-4 rounded-full border border-blue-500/20 animate-ping opacity-20" />
-                  )}
+                )}
               </div>
 
               <div className="max-w-[280px] space-y-3">
                   <h3 className="text-xl font-black text-white font-outfit uppercase tracking-tight">
-                    {status === 'running' ? 'Simulation in Progress' : 'Simulation Ready'}
+                    {status === 'running' ? 'Ingesting Batch' : 'Ready for Ingestion'}
                   </h3>
                   <p className="text-sm text-slate-400 font-bold leading-relaxed">
-                    Execute the high-fidelity simulator to populate the dashboard with drift-degraded telemetry patterns.
+                    Manually push training history or batch telemetry files to populate the dashboard analytics.
                   </p>
               </div>
 
@@ -203,9 +252,9 @@ const IngestionForm: React.FC<IngestionFormProps> = ({ onClose, onSuccess, onMod
         </div>
 
         <div className="p-6 border-t border-white/5 bg-black/40 backdrop-blur-xl">
-           {mode === "simulation" ? (
+           {mode === "upload" ? (
              <Button 
-               onClick={handleStartSimulation}
+               onClick={handleUpload}
                disabled={loading || status === 'success'}
                className={`w-full h-14 text-sm font-black uppercase tracking-[0.1em] gap-3 shadow-lg rounded-2xl transition-all ${
                   status === 'success' 
@@ -213,8 +262,8 @@ const IngestionForm: React.FC<IngestionFormProps> = ({ onClose, onSuccess, onMod
                      : 'bg-blue-600 hover:bg-blue-500 text-white active:scale-[0.98]'
                }`}
              >
-               {loading ? <RefreshCw className="animate-spin" size={18} /> : status === 'success' ? <CheckCircle2 size={20} /> : <Play size={18} fill="currentColor" />}
-               {status === 'running' ? 'Executing Sequence...' : status === 'success' ? 'Push Complete' : 'Start Simulated Run'}
+               {loading ? <RefreshCw className="animate-spin" size={18} /> : status === 'success' ? <CheckCircle2 size={20} /> : <FileJson size={18} />}
+               {status === 'running' ? 'Processing File...' : status === 'success' ? 'Upload Complete' : 'Process Log File'}
              </Button>
            ) : (
              <div className="bg-blue-600 text-white p-4 rounded-2xl flex items-center justify-between">

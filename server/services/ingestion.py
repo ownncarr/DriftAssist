@@ -3,10 +3,12 @@ import io
 import json
 from typing import Any, Dict, List
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, status, BackgroundTasks
 from server.db.supabase_client import get_supabase
 from server.schemas.metrics import MetricCreate, FeatureStatCreate
 from server.services.detection import run_detection
+import httpx
+import asyncio
 
 supabase = get_supabase()
 
@@ -50,7 +52,40 @@ def _insert_events(events: list[dict]) -> None:
             detail=f"Failed to persist detection events: {exc}",
         ) from exc
 
-def process_metric_ingestion(data: MetricCreate) -> Dict[str, Any]:
+async def _dispatch_webhooks(events: List[dict]) -> None:
+    """Dispatches event notifications to all active webhooks asynchronously."""
+    high_severity_events = [e for e in events if e.get("severity") == "high"]
+    if not high_severity_events:
+        return
+
+    try:
+        webhooks_res = supabase.table("webhooks").select("url").eq("is_active", True).execute()
+        urls = [row["url"] for row in webhooks_res.data] if webhooks_res.data else []
+        
+        if not urls:
+            return
+
+        async with httpx.AsyncClient() as client:
+            tasks = []
+            for event in high_severity_events:
+                for url in urls:
+                    # Send simplified alert payload or full JSON
+                    tasks.append(client.post(url, json={
+                        "alert": "🚨 DriftAssist: HIGH SEVERITY DRIFT DETECTED",
+                        "model_id": event.get("model_id"),
+                        "event_type": event.get("event_type"),
+                        "description": event.get("description"),
+                        "timestamp": event.get("timestamp"),
+                        "metadata": event.get("metadata")
+                    }, timeout=5.0))
+            
+            # Use gather to send all in parallel, ignore failures to ensure ingestion completes
+            await asyncio.gather(*tasks, return_exceptions=True)
+    except Exception as e:
+        # We don't want webhook failures to crash ingestion
+        print(f"Webhook dispatch failed: {str(e)}")
+
+def process_metric_ingestion(data: MetricCreate, background_tasks: BackgroundTasks = None) -> Dict[str, Any]:
     """
     Core ingestion logic shared by live entry and bulk upload.
     """
@@ -104,6 +139,18 @@ def process_metric_ingestion(data: MetricCreate) -> Dict[str, Any]:
         for event in detected_events:
             event["model_version"] = data.model_version
         _insert_events(detected_events)
+        
+        # Async dispatch webhooks without blocking the main response
+        if background_tasks:
+            background_tasks.add_task(_dispatch_webhooks, detected_events)
+        else:
+            # Fallback for manual scripts / tests without FastAPI context
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(_dispatch_webhooks(detected_events))
+            except RuntimeError:
+                # No loop running, just run it or ignore (since it's background alerts)
+                pass
 
         return metric
     except HTTPException:

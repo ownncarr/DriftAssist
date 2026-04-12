@@ -1,5 +1,6 @@
 import time
 from collections import defaultdict, deque
+from typing import Optional
 from dataclasses import dataclass
 from threading import Lock
 
@@ -8,7 +9,7 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from server.config import get_settings
 
 
-def require_api_key(x_api_key: str | None = Header(default=None)) -> None:
+def require_api_key(x_api_key: Optional[str] = Header(default=None)) -> None:
     settings = get_settings()
 
     if not settings.require_auth:
